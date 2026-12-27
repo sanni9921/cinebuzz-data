@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 # ==================== SETTINGS ====================
 BASE_URL = "https://kingfilms.org/?page={page}"
 STATE_FILE = "state.json"
-MAX_PAGES_PER_RUN = 5  # Ek ghante/run mein kitne page scrape honge (initial scan mein)
+MAX_PAGES_PER_RUN = 20  # Ek ghante/run mein kitne page scrape honge (initial scan mein)
 
 FILES = {
     "movies": "movies.json",
