@@ -1,0 +1,37 @@
+name: Auto Scraper Sk CineBuzz
+
+on:
+  schedule:
+    - cron: '0 * * * *'  # Har 1 ghante mein chalega
+  workflow_dispatch:     # Manual Run button ke liye
+
+permissions:
+  contents: write
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4
+
+      - name: Run scraper
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python scraper.py
+
+      - name: Commit and push updated JSON files
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add movies.json web_series.json kdrama.json anime.json state.json
+          git diff --staged --quiet || (git commit -m "Auto-update movies & state" && git push)
