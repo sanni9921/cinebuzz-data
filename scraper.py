@@ -9,7 +9,6 @@ from bs4 import BeautifulSoup
 # ==================== SETTINGS ====================
 BASE_URL = "https://kingfilms.org/?page={page}"
 STATE_FILE = "state.json"
-MAX_PAGES_PER_RUN = 20  # Ek ghante/run mein kitne page scrape honge (initial scan mein)
 
 FILES = {
     "movies": "movies.json",
@@ -39,14 +38,17 @@ def load_state():
 
 
 def save_state(state):
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
+    temp_path = STATE_FILE + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
+    os.replace(temp_path, STATE_FILE)
 
 
 def load_all_data():
+    """सारी JSON फाइलें लोड करें और link से तेज़ इंडेक्स मैप बनाएं"""
     data = {key: [] for key in FILES}
-    seen_per_cat = {key: set() for key in FILES}
-    all_seen_links = set()
+    # index_map[category][link] = list_index
+    index_map = {key: {} for key in FILES}
 
     for key, filename in FILES.items():
         if os.path.exists(filename):
@@ -55,20 +57,22 @@ def load_all_data():
                     items = json.load(f)
                     if isinstance(items, list):
                         data[key] = items
-                        for item in items:
+                        for idx, item in enumerate(items):
                             lnk = item.get("link", "").strip()
                             if lnk:
-                                seen_per_cat[key].add(lnk)
-                                all_seen_links.add(lnk)
+                                index_map[key][lnk] = idx
             except Exception as e:
                 print(f"{filename} error: {e}")
-    return data, seen_per_cat, all_seen_links
+    return data, index_map
 
 
 def save_all_data(data):
+    """सुरक्षित सेविंग (temp फाइल के ज़रिए)"""
     for key, filename in FILES.items():
-        with open(filename, "w", encoding="utf-8") as f:
+        temp_path = filename + ".tmp"
+        with open(temp_path, "w", encoding="utf-8") as f:
             json.dump(data[key], f, ensure_ascii=False, indent=2)
+        os.replace(temp_path, filename)
 
 
 def send_telegram_post(movie_obj):
@@ -177,35 +181,28 @@ def scrape_movie_details(movie_url):
 def main():
     state = load_state()
     initial_done = state.get("initial_scan_done", False)
-    start_page = 1 if initial_done else state.get("next_page", 1)
+    page = 1 if initial_done else state.get("next_page", 1)
 
-    data, seen_per_cat, all_seen_links = load_all_data()
+    data, index_map = load_all_data()
     new_counts = {key: 0 for key in FILES}
 
-    page = start_page
-    pages_processed = 0
-    stop_scraping = False
     reached_end = False
 
-    print(f"Mode: {'Daily Auto-Update (Smart Stop ON)' if initial_done else 'Initial Scan (Smart Stop OFF)'}")
+    print(f"Mode: {'Full Sync & Smart Update (Top Insert)' if initial_done else 'Initial Full Scan (Bottom Append)'}")
     print(f"Starting from page: {page}")
 
-    while not stop_scraping:
-        if not initial_done and pages_processed >= MAX_PAGES_PER_RUN:
-            print(f"Batch limit ({MAX_PAGES_PER_RUN} pages) reached.")
-            break
-
+    while True:
         url = BASE_URL.format(page=page)
-        print(f"\n=== Scraping Page {page}: {url} ===")
+        print(f"\n=== Checking Page {page}: {url} ===")
 
         try:
             response = requests.get(url, headers=headers, timeout=15)
             response.encoding = "utf-8"
             if response.status_code != 200:
-                print(f"Page {page} failed (Status {response.status_code})")
+                print(f"Page {page} failed (Status {response.status_code}). Stopping safely.")
                 break
         except Exception as e:
-            print(f"Page {page} load error: {e}")
+            print(f"Page {page} load error: {e}. Stopping safely.")
             break
 
         soup = BeautifulSoup(response.text, "html.parser")
@@ -214,6 +211,9 @@ def main():
             print("No cards found. Reached end.")
             reached_end = True
             break
+
+        added_on_page = 0
+        updated_on_page = 0
 
         for title_tag in cards:
             card = title_tag.find_parent("table") or title_tag.find_parent("div")
@@ -228,66 +228,89 @@ def main():
             if not link:
                 continue
 
-            if link in all_seen_links:
-                if initial_done:
-                    print(f"  [Smart Stop] Already exists: {link}")
-                    stop_scraping = True
-                    break
-                else:
-                    continue
-
             title = title_tag.get_text(strip=True)
-            print(f"  Processing: {title}")
+            image = img_tag["src"].strip() if img_tag and img_tag.has_attr("src") else ""
+            badge = badge_tag.get_text(strip=True) if badge_tag else ""
 
+            # डिटेल पेज से ताज़ा डेटा लाएं (ताकि अपडेट चेक हो सके)
             extra = scrape_movie_details(link)
             language = extra["info"].get("language", "")
             targets = detect_target_files(title, extra["categories"], language)
 
             movie_obj = {
                 "title": title,
-                "category_badge": badge_tag.get_text(strip=True) if badge_tag else "",
+                "category_badge": badge,
                 "categories": extra["categories"],
                 "target_groups": targets,
-                "image": img_tag["src"].strip() if img_tag and img_tag.has_attr("src") else "",
+                "image": image,
                 "link": link,
                 "screenshots": extra["screenshots"],
                 "download_links": extra["download_links"],
                 "info": extra["info"]
             }
 
+            is_completely_new = False
+
             for target in targets:
-                if link not in seen_per_cat[target]:
+                if link in index_map[target]:
+                    # पहले से मौजूद है -> चेक करें कि नाम, इमेज, स्क्रीनशॉट या डाउनलोड लिंक बदले हैं या नहीं
+                    idx = index_map[target][link]
+                    existing = data[target][idx]
+                    changed = False
+
+                    for field in ["title", "category_badge", "categories", "image", "screenshots", "download_links", "info"]:
+                        new_val = movie_obj.get(field)
+                        if new_val and existing.get(field) != new_val:
+                            existing[field] = new_val
+                            changed = True
+
+                    if changed:
+                        updated_on_page += 1
+                        print(f"  [Updated] {title} in {target}.json")
+                else:
+                    # नई या मिसिंग मूवी -> initial_scan_done (true/false) के हिसाब से जोड़ें
                     if initial_done:
-                        data[target].insert(new_counts[target], movie_obj)
+                        # true होने पर सबसे ऊपर (Top पर)
+                        insert_pos = new_counts[target]
+                        data[target].insert(insert_pos, movie_obj)
+                        # इंडेक्स शिफ्ट करें
+                        index_map[target] = {
+                            k: (v + 1 if v >= insert_pos else v)
+                            for k, v in index_map[target].items()
+                        }
+                        index_map[target][link] = insert_pos
                     else:
+                        # false होने पर नीचे (Bottom पर)
                         data[target].append(movie_obj)
-                    seen_per_cat[target].add(link)
+                        index_map[target][link] = len(data[target]) - 1
+
                     new_counts[target] += 1
+                    added_on_page += 1
+                    is_completely_new = True
+                    print(f"  [Added] {title} to {target}.json")
 
-            all_seen_links.add(link)
-
-            # Telegram par sirf Daily Update mode mein post karein (taaki purani movies spam na hon)
-            if initial_done:
+            # Telegram पर सिर्फ़ नई मूवी और initial_scan_done = True होने पर ही पोस्ट करें
+            if is_completely_new and initial_done:
                 send_telegram_post(movie_obj)
 
             time.sleep(0.5)
 
-        pages_processed += 1
+        # --- हर 1 पेज पूरा होते ही JSON और state.json तुरंत सेव करें ---
         save_all_data(data)
-
-        if stop_scraping:
-            break
 
         next_btn = soup.select_one("div.page a:-soup-contains('Next')")
         if not next_btn:
-            print("All pages completed!")
+            print(f"Page {page} complete (Added: {added_on_page}, Updated: {updated_on_page}). All pages finished!")
             reached_end = True
             break
 
         page += 1
+        state["next_page"] = page
+        save_state(state)
+        print(f"  [Saved] Page {page - 1} done (Added: {added_on_page}, Updated: {updated_on_page}). Next: {page}")
 
-    # State update
-    if reached_end or initial_done:
+    # आखिरी स्टेट अपडेट
+    if reached_end:
         state["initial_scan_done"] = True
         state["next_page"] = 1
     else:
