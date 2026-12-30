@@ -47,7 +47,6 @@ def save_state(state):
 def load_all_data():
     """सारी JSON फाइलें लोड करें और link से तेज़ इंडेक्स मैप बनाएं"""
     data = {key: [] for key in FILES}
-    # index_map[category][link] = list_index
     index_map = {key: {} for key in FILES}
 
     for key, filename in FILES.items():
@@ -137,8 +136,71 @@ def detect_target_files(title, categories, language):
     return targets
 
 
+def get_img_src(img_tag):
+    """src या data-src दोनों से इमेज लिंक निकालें"""
+    if not img_tag:
+        return ""
+    for attr in ["src", "data-src", "data-lazy-src"]:
+        val = img_tag.get(attr, "").strip()
+        if val and not val.startswith("data:"):
+            return val
+    return ""
+
+
+def scrape_linkmake_page(linkmake_url):
+    """नए डिज़ाइन (linkmake.in/view/...) के अंदर से सिर्फ़ डाउनलोड बटन वाले लिंक निकालें (Watch Online छोड़ कर)"""
+    result = {"download_links": [], "file_size": ""}
+    try:
+        res = requests.get(linkmake_url, headers=headers, timeout=15)
+        res.encoding = "utf-8"
+        if res.status_code != 200:
+            return result
+
+        soup = BeautifulSoup(res.text, "html.parser")
+
+        # फ़ाइल साइज़ निकालें
+        fsize_tag = soup.select_one("div.pt-fsize span")
+        if fsize_tag:
+            result["file_size"] = fsize_tag.get_text(strip=True)
+
+        # सिर्फ़ डाउनलोड लिंक निकालें (Watch Online को स्किप करें)
+        for a in soup.select("div.dlink.dl a"):
+            # Watch Online (dotplay) वाला बटन पूरी तरह छोड़ दें
+            if a.get("id") == "dotplay-watch-link" or "dotplay" in a.get("href", "").lower():
+                continue
+            if "watch online" in a.get_text(strip=True).lower():
+                continue
+
+            href = a.get("href", "").strip()
+            if not href:
+                continue
+
+            dll_div = a.select_one("div.dll")
+            label = dll_div.get_text(strip=True) if dll_div else a.get_text(strip=True)
+
+            size_match = re.search(r"(\d+(?:\.\d+)?\s*(?:MB|GB|Mb|Gb))", label)
+            size_str = size_match.group(1) if size_match else ""
+
+            result["download_links"].append({
+                "label": label,
+                "size": size_str,
+                "url": href,
+                "class": " ".join(a.get("class", []))
+            })
+
+    except Exception as e:
+        print(f"  [Error] Linkmake page ({linkmake_url}): {e}")
+    return result
+
+
 def scrape_movie_details(movie_url):
-    details = {"screenshots": [], "download_links": [], "categories": [], "info": {}}
+    details = {
+        "image": "",
+        "screenshots": [],
+        "download_links": [],
+        "categories": [],
+        "info": {}
+    }
     try:
         res = requests.get(movie_url, headers=headers, timeout=15)
         res.encoding = "utf-8"
@@ -147,10 +209,21 @@ def scrape_movie_details(movie_url):
 
         soup = BeautifulSoup(res.text, "html.parser")
 
-        for img in soup.select("div.showimage.ss img"):
-            if img.has_attr("src") and img["src"].strip():
-                details["screenshots"].append(img["src"].strip())
+        # 1. बैनर इमेज (Fallback: अगर होम पेज कार्ड से न मिले या नया डिज़ाइन हो)
+        og_img = soup.select_one('meta[property="og:image"]')
+        if og_img and og_img.get("content", "").strip():
+            details["image"] = og_img["content"].strip()
+        if not details["image"]:
+            poster_img = soup.select_one("div.movie-thumb img, div.poster img, img.row-thumb")
+            details["image"] = get_img_src(poster_img)
 
+        # 2. स्क्रीनशॉट (div.showimage.ss img से src या data-src दोनों सपोर्ट)
+        for img in soup.select("div.showimage.ss img, div.ss img"):
+            src = get_img_src(img)
+            if src and src not in details["screenshots"]:
+                details["screenshots"].append(src)
+
+        # 3. मूवी जानकारी (Genre, Language, Size आदि)
         sizes_list = []
         for row in soup.select("div.movie-info div.fname"):
             key_tag = row.select_one("strong")
@@ -164,15 +237,61 @@ def scrape_movie_details(movie_url):
                 if key == "size":
                     sizes_list = [s.strip() for s in val.split("||") if s.strip()]
 
-        for idx, a in enumerate(soup.select("div.dlbtn a")):
-            if a.has_attr("href"):
+        # 4. डाउनलोड लिंक निकालें (पुराना + नया दोनों डिज़ाइन सपोर्ट, Watch Online को छोड़कर)
+        raw_dl_buttons = soup.select("div.dlbtn a")
+        if raw_dl_buttons:
+            for idx, a in enumerate(raw_dl_buttons):
+                if not a.has_attr("href"):
+                    continue
+                href = a["href"].strip()
+                label = a.get_text(strip=True)
+                if "watch online" in label.lower() or "dotplay" in href.lower():
+                    continue
                 file_size = sizes_list[idx] if idx < len(sizes_list) else ""
+
+                # अगर linkmake.in वाला नया लिंक है, तो उसके अंदर जाकर असली डाउनलोड लिंक निकालें
+                if "linkmake.in" in href.lower():
+                    lm_data = scrape_linkmake_page(href)
+                    if lm_data["file_size"] and "size" not in details["info"]:
+                        details["info"]["size"] = lm_data["file_size"]
+
+                    if lm_data["download_links"]:
+                        details["download_links"].extend(lm_data["download_links"])
+                    else:
+                        details["download_links"].append({
+                            "label": label,
+                            "size": file_size,
+                            "url": href,
+                            "class": " ".join(a.get("class", []))
+                        })
+                else:
+                    # पुराना डायरेक्ट डाउनलोड लिंक
+                    details["download_links"].append({
+                        "label": label,
+                        "size": file_size,
+                        "url": href,
+                        "class": " ".join(a.get("class", []))
+                    })
+        else:
+            # अगर सीधे इसी पेज पर नए डिज़ाइन के div.dlink.dl मौजूद हों
+            for a in soup.select("div.dlink.dl a"):
+                if a.get("id") == "dotplay-watch-link" or "dotplay" in a.get("href", "").lower():
+                    continue
+                if "watch online" in a.get_text(strip=True).lower():
+                    continue
+                href = a.get("href", "").strip()
+                if not href:
+                    continue
+                dll_div = a.select_one("div.dll")
+                label = dll_div.get_text(strip=True) if dll_div else a.get_text(strip=True)
+                size_match = re.search(r"(\d+(?:\.\d+)?\s*(?:MB|GB|Mb|Gb))", label)
                 details["download_links"].append({
-                    "label": a.get_text(strip=True),
-                    "size": file_size,
-                    "url": a["href"].strip(),
+                    "label": label,
+                    "size": size_match.group(1) if size_match else "",
+                    "url": href,
                     "class": " ".join(a.get("class", []))
                 })
+
     except Exception as e:
         print(f"  [Error] Detail page ({movie_url}): {e}")
     return details
@@ -229,11 +348,12 @@ def main():
                 continue
 
             title = title_tag.get_text(strip=True)
-            image = img_tag["src"].strip() if img_tag and img_tag.has_attr("src") else ""
+            card_image = get_img_src(img_tag)
             badge = badge_tag.get_text(strip=True) if badge_tag else ""
 
-            # डिटेल पेज से ताज़ा डेटा लाएं (ताकि अपडेट चेक हो सके)
+            # डिटेल पेज से ताज़ा डेटा लाएं (सिर्फ़ डाउनलोड लिंक + बैनर और स्क्रीनशॉट)
             extra = scrape_movie_details(link)
+            final_image = card_image or extra["image"]
             language = extra["info"].get("language", "")
             targets = detect_target_files(title, extra["categories"], language)
 
@@ -242,7 +362,7 @@ def main():
                 "category_badge": badge,
                 "categories": extra["categories"],
                 "target_groups": targets,
-                "image": image,
+                "image": final_image,
                 "link": link,
                 "screenshots": extra["screenshots"],
                 "download_links": extra["download_links"],
@@ -253,7 +373,6 @@ def main():
 
             for target in targets:
                 if link in index_map[target]:
-                    # पहले से मौजूद है -> चेक करें कि नाम, इमेज, स्क्रीनशॉट या डाउनलोड लिंक बदले हैं या नहीं
                     idx = index_map[target][link]
                     existing = data[target][idx]
                     changed = False
@@ -268,19 +387,15 @@ def main():
                         updated_on_page += 1
                         print(f"  [Updated] {title} in {target}.json")
                 else:
-                    # नई या मिसिंग मूवी -> initial_scan_done (true/false) के हिसाब से जोड़ें
                     if initial_done:
-                        # true होने पर सबसे ऊपर (Top पर)
                         insert_pos = new_counts[target]
                         data[target].insert(insert_pos, movie_obj)
-                        # इंडेक्स शिफ्ट करें
                         index_map[target] = {
                             k: (v + 1 if v >= insert_pos else v)
                             for k, v in index_map[target].items()
                         }
                         index_map[target][link] = insert_pos
                     else:
-                        # false होने पर नीचे (Bottom पर)
                         data[target].append(movie_obj)
                         index_map[target][link] = len(data[target]) - 1
 
@@ -289,13 +404,11 @@ def main():
                     is_completely_new = True
                     print(f"  [Added] {title} to {target}.json")
 
-            # Telegram पर सिर्फ़ नई मूवी और initial_scan_done = True होने पर ही पोस्ट करें
             if is_completely_new and initial_done:
                 send_telegram_post(movie_obj)
 
             time.sleep(0.5)
 
-        # --- हर 1 पेज पूरा होते ही JSON और state.json तुरंत सेव करें ---
         save_all_data(data)
 
         next_btn = soup.select_one("div.page a:-soup-contains('Next')")
@@ -309,7 +422,6 @@ def main():
         save_state(state)
         print(f"  [Saved] Page {page - 1} done (Added: {added_on_page}, Updated: {updated_on_page}). Next: {page}")
 
-    # आखिरी स्टेट अपडेट
     if reached_end:
         state["initial_scan_done"] = True
         state["next_page"] = 1
