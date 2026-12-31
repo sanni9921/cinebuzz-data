@@ -5191,35 +5191,74 @@
   },
   {
     "title": "The Lion King 2019 new Hollywood Hindi dubbed full movie",
-    "category_badge": "Animation Movies",
+    "category_badge": "Hollywood Hindi Movies",
     "categories": [
-      "Animation Movies",
-      "Hollywood Hindi Movies",
-      "imdb Top Movies"
+      "Animation",
+      "Adventure",
+      "Drama",
+      "Family",
+      "Musical"
     ],
     "target_groups": [
       "anime"
     ],
-    "image": "https://webp.iwebp.store/webp/280-380-3x-img.iwebp.store/images/imagecloud/poster_286.png",
-    "link": "https://kingfilms.org/the-lion-king-2019-new-hollywood-hindi-dubbed-full-movie",
+    "image": "https://webp.iwebp.top/webp/280-380-3x-img.iwebp.top/images/imagecloud/poster_286.png",
+    "link": "https://filmyfly.ml/movie/441/The-Lion-King2019-new-Hollywood-Hindi-dubbed-full-movie.html",
     "screenshots": [
-      "https://webp.iwebp.store/webp3/3072-3072-1x-img.iwebp.store/images/imagecloud/404.png"
+      "https://webp.iwebp.top/webp3/3072-3072-1x-img.iwebp.top/images/imagecloud/404.png"
     ],
     "download_links": [
       {
-        "label": "Download 480p 720p 1080p [HD]",
-        "size": "",
-        "url": "#",
+        "label": "Download 480p 720p 1080p",
+        "size": "300mb (480p) HD Print",
+        "url": "https://filmyfly.ml/site-link_broken/441/The-Lion-King2019-new-Hollywood-Hindi-dubbed-full-movie.html",
         "class": "bg2"
       }
     ],
     "info": {
       "name": "The Lion King 2019 new Hollywood Hindi dubbed full movie",
-      "genre": "Animation Movies, Hollywood Hindi Movies, imdb Top Movies",
-      "release_date": "2019",
+      "genre": "Animation,Adventure,Drama,Family,Musical",
+      "duration": "1h 58min",
+      "release_date": "18 july 2019",
       "language": "Hindi",
-      "quality": "480P | IMDb: 7.2/10",
-      "description": "The Lion King 2019 new Hollywood Hindi dubbed full movie download in HD on FilmyFly with Hindi audio."
+      "starcast": "John Kani,Seth Rogen,Donald Glover,Keegan-Michael Key",
+      "size": "300mb (480p) HD Print",
+      "description": ""
+    }
+  },
+  {
+    "title": "Onward (2020) Dual Audio [Hindi – English] HDCAM",
+    "category_badge": "Hollywood Hindi Movies",
+    "categories": [
+      "Animation",
+      "Adventure",
+      "Comedy"
+    ],
+    "target_groups": [
+      "anime"
+    ],
+    "image": "https://webp.iwebp.top/webp/280-380-3x-img.iwebp.top/images/imagecloud/404.png",
+    "link": "https://filmyfly.ml/movie/999/Onward-2020-Dual-Audio-Hindi-English-HDCAM.html",
+    "screenshots": [
+      "https://webp.iwebp.top/webp3/3072-3072-1x-img.iwebp.top/images/imagecloud/404.png"
+    ],
+    "download_links": [
+      {
+        "label": "Download 480p 720p 1080p",
+        "size": "400mb (480p) 900mb (720p) HDCam",
+        "url": "https://filmyfly.ml/site-link_broken/999/Onward-2020-Dual-Audio-Hindi-English-HDCAM.html",
+        "class": "bg2"
+      }
+    ],
+    "info": {
+      "name": "Onward (2020) Dual Audio [Hindi – English] HDCAM",
+      "genre": "Animation, Adventure, Comedy",
+      "duration": "1 hour 32 minutes",
+      "release_date": "6 March 2020",
+      "language": "Hindi + English",
+      "starcast": "Tom Holland, Chris Pratt, Julia Louis-Dreyfus",
+      "size": "400mb (480p) 900mb (720p) HDCam",
+      "description": ""
     }
   }
 ]
